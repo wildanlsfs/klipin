@@ -114,7 +114,7 @@ function audioPauses() {
 const fmtStyle = () => FORMATS.find((f) => f.id === S.format) || FORMATS[0];
 const narrStyle = () => NARRATION_STYLES.find((n) => n.id === S.narrStyle) || NARRATION_STYLES[0];
 const visualStyle = () => { const all = llm.visualStyles(settings); return all.find((v) => v.id === S.visualStyle) || all[0]; };
-const getFlowParallel = () => Math.min(5, Math.max(1, Number($('#flowPar').value) || 1));
+const getFlowParallel = () => Math.min(3, Math.max(1, Number($('#flowPar').value) || 2));
 
 // ---------------------------------------------------------------- navigation
 
@@ -972,7 +972,7 @@ chrome.tabs.onUpdated.addListener((_id, info, tab) => {
 chrome.tabs.onActivated.addListener(recheckFlowSoon);
 chrome.tabs.onRemoved.addListener(recheckFlowSoon);
 
-chrome.storage.local.get('flowParallel').then(({ flowParallel: v }) => { if (v) $('#flowPar').value = String(v); });
+chrome.storage.local.get('flowParallel').then(({ flowParallel: v }) => { if (v) $('#flowPar').value = String(Math.min(3, v)); });
 $('#flowPar').addEventListener('change', () => chrome.storage.local.set({ flowParallel: getFlowParallel() }));
 
 async function runFlowForTargets(targets) {

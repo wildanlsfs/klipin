@@ -153,10 +153,11 @@ export async function configureFlow(tabId, ratio) {
 }
 
 /**
- * Kirim daftar scene ke Google Flow secara paralel (1–5 sekaligus).
+ * Kirim daftar scene ke Google Flow secara paralel (1–3 sekaligus, default 2). Tiap pengiriman
+ * diberi jeda acak 10–15 dtk dari pengiriman sebelumnya agar Flow tidak menganggap aktivitas tidak biasa.
  */
 export async function runFlowBatch({
-  targets, totalScenes, ratio, parallel = 5, settings, visualStyle,
+  targets, totalScenes, ratio, parallel = 2, settings, visualStyle,
   autoCreate = false, shouldStop = () => false, onSceneUpdate, onProgress, onBatchProgress, onStatus,
 }) {
   if (!targets.length) return { ok: 0, fail: 0, stopped: false };
@@ -169,7 +170,14 @@ export async function runFlowBatch({
   await configureFlow(c.tab.id, ratio);
 
   let ok = 0, fail = 0, started = 0, stopped = false;
-  const par = targets.length > 1 ? Math.min(5, Math.max(1, parallel)) : 1;
+  const par = targets.length > 1 ? Math.min(3, Math.max(1, parallel)) : 1;
+  let nextSend = 0;
+  const gate = async () => { // antre pengiriman: minimal 10–15 dtk antar prompt
+    const at = Math.max(Date.now(), nextSend);
+    nextSend = at + 10000 + Math.random() * 5000;
+    const w = at - Date.now();
+    if (w > 0) await new Promise((r) => setTimeout(r, w));
+  };
 
   const one = async (k) => {
     const s = targets[k];
@@ -182,7 +190,10 @@ export async function runFlowBatch({
     let res = null;
     let promptToSend = s.prompt;
     let softened = false;
+    let polling = false;
     for (let waits = 0; !shouldStop() && !stopped; ) {
+      if (!polling && targets.length > 1) await gate();
+      polling = false;
       res = await chrome.tabs.sendMessage(c.tab.id, {
         type: 'TUYUL_FLOW_GENERATE', prompt: promptToSend, label: `Scene ${s.i}/${totalScenes}`, count: 1,
       }).catch((e) => ({ ok: false, error: errMsg(e) }));
@@ -192,6 +203,7 @@ export async function runFlowBatch({
       // Hanya tunggu antrean kalau Flow masih memproses batch lain; JANGAN kirim ulang saat timeout (mencegah boros kredit ganda)
       if (/sedang memproses/i.test(err) && waits++ < 150) {
         await new Promise((r) => setTimeout(r, 2000));
+        polling = true;
         continue;
       }
       // Jika ditolak filter keamanan Flow dan settings tersedia → perhalus prompt sekali lalu kirim ulang
