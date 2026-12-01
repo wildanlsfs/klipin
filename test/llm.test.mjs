@@ -139,3 +139,9 @@ test('englishPromptGuide returns empty for id and idiomatic global $ examples fo
     assert.equal(/\bRp\d/i.test(g), false, `Unexpected Rp example in ${kind}`);
   }
 });
+
+test('aturan naskah rantai & buka-ulang: reopen hanya Shorts, chain untuk semua', () => {
+  const ids = (min) => scriptRules({}, min, false).map((r) => r.id);
+  assert.ok(ids(1).includes('chain') && ids(1).includes('reopen'));
+  assert.ok(ids(8).includes('chain') && !ids(8).includes('reopen'));
+});
