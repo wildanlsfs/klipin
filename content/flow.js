@@ -278,7 +278,15 @@
         if (j.done || first.has(j) || !(j.want === t || j.want.includes(t) || t.includes(j.want))) continue;
         const imgs = [...b.querySelectorAll('img[data-media-id]')].filter((i) => i.complete && i.naturalWidth >= 256
           && !claimed.has(i.dataset.mediaId) && !j.pre.has(i.dataset.mediaId));
-        if (!imgs.length) { first.add(j); continue; } // masih dibuat
+        if (!imgs.length) {
+          // Kotak "Gagal — Kami mendapati aktivitas yang tidak biasa": langsung gagal, jangan tunggu timeout
+          if (/aktivitas yang tidak biasa|unusual activity/i.test(b.innerText || '')) {
+            j.done = true;
+            j.reject(Object.assign(new Error('Flow menolak: Kami mendapati aktivitas yang tidak biasa (kotak gambar gagal).'), { unusual: true }));
+          }
+          first.add(j);
+          continue; // masih dibuat
+        }
         first.add(j);
         imgs.forEach((i) => claimed.add(i.dataset.mediaId));
         j.done = true;
@@ -511,7 +519,7 @@
       // active dikurangi SEBELUM membalas, supaya prompt berikutnya tidak tertolak
       generate(msg)
         .then((r) => { active--; sendResponse({ ok: true, ...r }); })
-        .catch((e) => { active--; status(`gagal — ${e.message}`); sendResponse({ ok: false, error: e.message, policyError: !!e.policyError }); });
+        .catch((e) => { active--; status(`gagal — ${e.message}`); sendResponse({ ok: false, error: e.message, policyError: !!e.policyError, unusual: !!e.unusual }); });
       return true; // respons async
     }
     return false;

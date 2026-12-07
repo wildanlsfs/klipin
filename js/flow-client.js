@@ -242,6 +242,10 @@ export async function runFlowBatch({
       if (/tidak ditemukan|Receiving end/i.test(s.error)) {
         stopped = true;
         toast(s.error, 'err');
+      } else if (res?.unusual && !stopped) {
+        // Flow menandai "aktivitas tidak biasa": berhenti kirim prompt lagi supaya kredit tidak terbuang
+        stopped = true;
+        toast('Flow menolak: aktivitas tidak biasa. Pengiriman dihentikan. Tunggu beberapa jam, lalu lanjutkan scene yang gagal.', 'err');
       }
     }
     onSceneUpdate?.(s);
