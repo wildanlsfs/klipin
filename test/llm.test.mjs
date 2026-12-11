@@ -145,3 +145,16 @@ test('aturan naskah rantai & buka-ulang: reopen hanya Shorts, chain untuk semua'
   assert.ok(ids(1).includes('chain') && ids(1).includes('reopen'));
   assert.ok(ids(8).includes('chain') && !ids(8).includes('reopen'));
 });
+
+test('format & gaya narasi gosip: Shorts 135 kata, lewati aturan yang bertabrakan, tetap rantai + pertanyaan akhir', async () => {
+  const { NARRATION_STYLES, THUMB_TYPES } = await import('../js/data.js');
+  const g = FORMATS.find((f) => f.id === 'gosip');
+  assert.ok(g && g.guide.includes('JANJI TERTUNDA'));
+  assert.equal(targetWords(g, 1, 150), 135);
+  const ids = scriptRules({ rules: {} }, 1, false, g.skipRules).map((r) => r.id);
+  for (const skipped of ['hook', 'core10', 'density', 'cta', 'wayforward']) assert.equal(ids.includes(skipped), false, skipped);
+  for (const kept of ['chain', 'reopen', 'commentEnd', 'nofarewell']) assert.ok(ids.includes(kept), kept);
+  const n = NARRATION_STYLES.find((x) => x.id === 'gosip');
+  assert.ok(n && n.tts.id && n.tts.en && n.script);
+  assert.ok(THUMB_TYPES.some((t) => t.formats.includes('gosip')));
+});

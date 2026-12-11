@@ -123,7 +123,7 @@ Keamanan: server hanya mendengarkan di `127.0.0.1` dan mewajibkan header klien +
   - Prompt gaya bawaan tetap bisa diganti, dan kamu bisa menambah gaya sendiri di ⚙︎ → 🎨 Gaya visual.
 - **Aturan naskah**, **aturan prompt gambar**, dan **aturan thumbnail** di ⚙︎ → ✍️ Aturan prompt bisa dimatikan, diubah, atau ditambah.
   - Termasuk pembuka 3 detik, inti 10 detik, pertanyaan komentar di akhir (Shorts) atau sepertiga awal (video panjang), jalan keluar konkret, tanpa kata pamitan, serta **🔁 Loop** untuk Shorts (penutup menggantung berkoma/titik dua + gaya suara loop; potong jeda ujung dirapatkan ke 25 ms).
-  - **Format konten** dengan panduan retensi terpisah: Misteri, Sejarah Penemuan, Bagaimana Jika, Kronologi, Explainer, Biografi, Top List, **Rantai Masalah–Solusi** (125 kata untuk Shorts 1 menit), **Cerita Narasi**, **Seluruh Perjalanan**, dan Investigasi Berita Viral.
+  - **Format konten** dengan panduan retensi terpisah: Misteri, Sejarah Penemuan, Bagaimana Jika, Kronologi, Explainer, Biografi, Top List, **Rantai Masalah–Solusi** (125 kata untuk Shorts 1 menit), **Cerita Narasi**, **Cerita Seperti Bergosip** (135 kata untuk Shorts; bisikan akrab dengan janji tertunda, hanya fakta publik, tanpa aib; bersama gaya narasi **Bisik Akrab**), **Seluruh Perjalanan**, dan Investigasi Berita Viral.
   - **Editor retensi:** pemeriksaan otomatis setelah draf naskah ditulis agar bagian yang datar, berulang, atau bocor jawaban langsung diperbaiki.
 
 ## Alur (5 Langkah + Autopilot)
