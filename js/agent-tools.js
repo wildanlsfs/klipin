@@ -105,7 +105,7 @@ export function createAgentTools(ctx) {
       return { text: `Judul: ${S.title}` };
     },
 
-    async write_script({ format, narration_style, minutes, lang, loop, script }, progress) {
+    async write_script({ format, narration_style, minutes, lang, loop, script, facts }, progress) {
       const S = ctx.getState();
       const settings = ctx.getSettings();
       ctx.go(2);
@@ -123,7 +123,7 @@ export function createAgentTools(ctx) {
         progress('menulis naskah…');
         S.script = await llm.writeScript(settings, {
           title, format: ctx.fmtStyle(), style: ctx.narrStyle(), minutes: S.minutes, lang: S.lang,
-          wpm: WPM[S.lang] || 150, loop: S.loop, onProgress: progress,
+          wpm: WPM[S.lang] || 150, loop: S.loop, facts, onProgress: progress,
         });
       }
       ctx.initUI();

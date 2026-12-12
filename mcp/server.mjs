@@ -76,6 +76,7 @@ export const TOOLS = [
       lang: str('Language', { enum: ['id', 'en'] }),
       loop: { type: 'boolean', description: 'Shorts only (minutes < 2): write the last sentence so it connects back to the first, for a seamless replay loop. Replaces the closing comment question. Default: keep the project setting (off).' },
       script: str('Use this exact script instead of generating one'),
+      facts: str('Optional sourced facts (numbers, names, years, events, documented quotes), one per line. When given, the script uses ONLY these facts.'),
     }),
   },
   {

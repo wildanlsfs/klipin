@@ -536,7 +536,7 @@ export function targetWords(format, minutes, wpm = 150) {
   return Math.round(Number(minutes) * wpm);
 }
 
-export async function writeScript(s, { title, format, style, minutes, lang, wpm, loop, onProgress }) {
+export async function writeScript(s, { title, format, style, minutes, lang, wpm, loop, facts, onProgress }) {
   const words = targetWords(format, minutes, wpm);
   const rules = ruleLines(s, 'script', minutes, loop, format.skipRules);
   const enGuide = englishPromptGuide('script', lang);
@@ -557,6 +557,7 @@ ${enGuide ? `\n${enGuide}\n` : ''}${format.guide ? `
 ${format.guide}
 </panduan_format>
 ` : ''}
+${facts ? `\n<fakta_bersumber>\n${String(facts).trim()}\n</fakta_bersumber>\nPakai HANYA fakta di atas untuk angka, nama, tahun, dan kejadian. Jangan menambah angka atau kejadian lain. Kutipan dialog hanya boleh bila kalimatnya tertulis di fakta; selain itu ceritakan dengan kalimat tidak langsung. Tiap angka disebut sekali.\n` : ''}
 <aturan>
 ${rules}
 </aturan>
@@ -585,12 +586,12 @@ Balas hanya dengan naskah barunya.`));
     if (Math.abs(countWords(fixed) - words) < Math.abs(n - words)) script = fixed;
   }
   onProgress?.('Memoles retensi naskah…');
-  return editRetention(s, { script, title, format, style, words, rules, lang });
+  return editRetention(s, { script, title, format, style, words, rules, lang, facts });
 }
 
 // Editor retensi: satu kali pemeriksaan naskah dengan daftar periksa yang tidak bergantung pada niche.
 // Hanya bagian yang gagal diperbaiki; hasilnya dibuang kalau panjangnya meleset atau kosong.
-async function editRetention(s, { script, title, format, style, words, rules, lang }) {
+async function editRetention(s, { script, title, format, style, words, rules, lang, facts }) {
   try {
     const enGuide = englishPromptGuide('script', lang);
     const edited = cleanScript(await generateText(s, 'script', `<peran>
@@ -623,6 +624,7 @@ N. Angka peka waktu: batas, tarif, harga, jumlah pengguna, dan peringkat dihapus
 O. Angka kecil yang mudah keliru (jumlah tempat, bobot, kapasitas, tahun penemuan teknis) diganti gambaran kecuali kamu sangat yakin. Ini TIDAK berlaku untuk nama, tindakan, dan akibat peristiwa yang tercatat: itu harus tetap lengkap dan konkret.
 P. Adegan: tiap bagian cerita memuat siapa melakukan apa dan apa akibatnya bagi dia. Bagian yang hanya berisi refleksi abstrak ("Perubahan ini menaikkan…", "Pertanyaan lama muncul kembali") ditulis ulang menjadi kejadian; refleksi abstrak maksimal sekali per tiga bagian.
 Q. Pertanyaan komentar tanpa klausa penjelas.
+R. Dialog dan pengulangan: kutipan langsung yang tidak mungkin tercatat (ejekan, percakapan rapat) diubah menjadi kalimat tidak langsung atau dihapus; angka yang sama tidak disebut dua kali; tidak ada daftar tiga nama berurutan; kalimat penutup tidak menambah fakta sampingan.
 </daftar_periksa>
 
 <contoh>
@@ -632,7 +634,7 @@ Sesudah (lulus): "[Tokoh bernama] melakukan [tindakan spesifik]. Pada [tahun], [
 </contoh>
 
 <konteks>
-Judul: "${title}"
+Judul: "${title}"${facts ? `\nFakta bersumber (satu-satunya sumber angka dan kejadian):\n${String(facts).trim()}` : ''}
 Bahasa: ${lang === 'en' ? 'English (natural spoken American English)' : 'Bahasa Indonesia'}
 Format: ${format.label}${format.guide ? `\nPanduan format:\n${format.guide}` : ''}
 Gaya narasi: ${style.script}
