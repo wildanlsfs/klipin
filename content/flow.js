@@ -119,6 +119,17 @@
 
   // Kirim prompt dan pastikan benar-benar terkirim (kolom prompt kosong/berubah).
   // Kalau Flow masih sibuk menyelesaikan respons sebelumnya, klik bisa diabaikan → ulangi.
+  // Ringkasan keadaan halaman saat kirim gagal, supaya penyebabnya bisa dibaca dari pesan galat.
+  function submitDiag() {
+    try {
+      const input = findInput();
+      const btn = input ? findSubmit(input) : null;
+      const toast = [...document.querySelectorAll('[role="alert"], [role="status"], snack-bar-container, .cdk-overlay-pane')]
+        .filter(visible).map((e) => (e.innerText || '').replace(/\s+/g, ' ').trim()).filter(Boolean).join(' | ').slice(0, 160);
+      return `kolom=${input ? 'ada' : 'tidak ada'}, isi=${input ? inputText(input).length : 0} huruf, tombol=${btn ? (isDisabled(btn) ? 'nonaktif' : 'aktif') : 'tidak ketemu'}${toast ? `, pesan layar="${toast}"` : ''}`;
+    } catch (e) { return `diagnosis gagal: ${e.message}`; }
+  }
+
   async function submitPrompt(prompt, label) {
     const deadline = Date.now() + 90000;
     for (let attempt = 1; Date.now() < deadline; attempt++) {
@@ -367,7 +378,7 @@
       status(`${label}: mengetik prompt…`);
       markAllSeen();
       if (!(await submitPrompt(prompt, label))) {
-        throw new Error('Prompt tidak terkirim ke Flow (tombol kirim tidak merespons — kredit habis atau Flow masih sibuk?).');
+        throw new Error(`Prompt tidak terkirim ke Flow (tombol kirim tidak merespons — kredit habis atau Flow masih sibuk?). Keadaan: ${submitDiag()}`);
       }
       for (let i = 0; i < 8; i++) {
         await sleep(500);

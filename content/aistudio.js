@@ -130,7 +130,22 @@
     if (!trigger) return;
     if ((trigger.innerText || '').toLowerCase().includes(target)) return;
     await clickReal(trigger, 1);
-    await sleep(500);
+    await sleep(700);
+    // UI baru (Des 2026): panel "Speaker settings" berisi kotak cari + kartu .voice-card
+    const search = document.querySelector('input[aria-label="Search voices"]');
+    if (search && visible(search)) {
+      await setFieldText(search, voiceName.trim());
+      await sleep(900);
+      const cards = [...document.querySelectorAll('.voice-card')].filter(visible);
+      const card = cards.find((c) => (c.innerText || '').trim().toLowerCase().startsWith(target))
+        || cards.find((c) => (c.innerText || '').toLowerCase().includes(target));
+      if (card) { await clickReal(card, 1); await sleep(500); }
+      const close = [...document.querySelectorAll('button')].filter(visible)
+        .find((b) => /^close panel$/i.test(b.getAttribute('aria-label') || ''));
+      if (close) { await clickReal(close, 1); await sleep(400); }
+      else document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true }));
+      return;
+    }
     const opts = [...document.querySelectorAll('.cdk-overlay-pane [role="option"], .cdk-overlay-pane mat-option, .cdk-overlay-pane [role="menuitem"], .cdk-overlay-pane button, [role="listbox"] [role="option"]')].filter(visible);
     const pick = opts.find((o) => (o.innerText || '').trim().toLowerCase().startsWith(target))
       || opts.find((o) => (o.innerText || '').toLowerCase().includes(target));
