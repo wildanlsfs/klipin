@@ -182,7 +182,8 @@
   async function configure({ ratio = '16:9', count = 1 }) {
     const done = [];
     // Mode Agen = AI chat yang memutuskan sendiri jumlah gambar & minta konfirmasi → lambat.
-    const agent = document.querySelector('button.agent-mode-chip');
+    const agent = document.querySelector('button.agent-mode-chip')
+      || [...document.querySelectorAll('button')].filter(visible).find((b) => /\b(agen|agent)\b/i.test(`${b.getAttribute('aria-label') || ''} ${b.innerText || ''}`) && b.hasAttribute('aria-pressed'));
     if (agent?.getAttribute('aria-pressed') === 'true') {
       agent.click();
       await sleep(900);
@@ -210,7 +211,28 @@
     const okImg = await pick((t) => /(^|\s)image(\s|$)/.test(t) || /^(image\s+)?(gambar|image)$/i.test(t), 'mode Gambar');
     const okRatio = await pick((t) => t.split(' ').includes(ratio), `rasio ${ratio}`);
     const okCount = await pick((t) => t === `x${count}`, `x${count} per prompt`);
+    // Model: Nano Banana 2.1 dulu, cadangan 2 Lite. Nano Banana 3 punya kuota harian kecil.
+    let model = '';
+    for (const name of ['2.1', '2 lite']) {
+      const want = (t) => { const x = t.toLowerCase(); return x.includes('nano banana') && (name === '2.1' ? /2\.1/.test(x) : /2\s*lite/.test(x)); };
+      pane = openPane() || pane;
+      let el = [...pane.querySelectorAll('button, [role=radio], [role=option], [role=menuitem], [role=menuitemradio]')].filter(visible).find((b) => want(radioText(b)));
+      if (!el) { // model mungkin ada di dropdown: buka pemilih model dulu
+        const dd = [...pane.querySelectorAll('button, [role=combobox]')].filter(visible).find((b) => /nano banana/i.test(radioText(b)));
+        if (dd) {
+          dd.click();
+          await sleep(600);
+          el = [...document.querySelectorAll('.cdk-overlay-container button, .cdk-overlay-container [role=option], .cdk-overlay-container [role=menuitem], .cdk-overlay-container [role=menuitemradio], .cdk-overlay-container [role=radio]')].filter(visible).find((b) => want(radioText(b)));
+        }
+      }
+      if (el) {
+        if (el.getAttribute('aria-checked') !== 'true') { el.click(); await sleep(600); done.push(`model Nano Banana ${name === '2.1' ? '2.1' : '2 Lite'}`); }
+        model = name;
+        break;
+      }
+    }
     await closePane(trig);
+    if (!model) return { ok: false, error: 'Model Nano Banana 2.1 / 2 Lite tidak ditemukan di setelan Flow. Pilih manual (Nano Banana 3 kuotanya kecil).' };
 
     const label = (trig.innerText || '').replace(/\s+/g, ' ');
     const ok = okImg && okCount && label.includes(`x${count}`);
@@ -323,6 +345,8 @@
 
   let polling = false;
   function findFlowErrorBanner() {
+    const left = (document.body.innerText || '').match(/You have 0 images left on [^.(]*/i);
+    if (left) return `Kuota model habis: ${left[0].trim()}`;
     const els = [...document.querySelectorAll('[role="alert"], .mat-mdc-snack-bar-label, .cdk-overlay-container [role="status"]')].filter(visible);
     for (const el of els) {
       const txt = (el.innerText || '').trim();
