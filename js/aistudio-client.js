@@ -89,7 +89,7 @@ export async function synthesizeViaAiStudio({ script, styleInstr = '', voice = '
       script: parts[i],
       styleInstr,
       voice,
-      timeoutMs: 120000,
+      timeoutMs: 360000,
     }).catch((e) => ({ ok: false, error: e.message }));
 
     if (!res?.ok) {

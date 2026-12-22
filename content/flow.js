@@ -189,9 +189,28 @@
       await sleep(900);
       done.push('mode Agen dimatikan');
     }
-    const trig = document.querySelector('button.settings-trigger-button')
+    const findTrig = () => document.querySelector('button.settings-trigger-button')
       || [...document.querySelectorAll('button')].filter(visible).find((b) => /\bx[1-4]\b/.test(b.innerText || '') && /setelan|settings/i.test(b.getAttribute('aria-label') || ''));
-    if (!trig) return { ok: false, error: 'Tombol setelan pembuatan di Flow tidak ditemukan.' };
+    let trig = findTrig();
+    if (!trig) {
+      // Panel Agen di sidebar kanan harus disembunyikan dulu; baru kolom prompt dengan tombol setelan muncul.
+      // Tombol sembunyi dicari di separuh kanan layar (sidebar kiri punya "Ciutkan" sendiri).
+      const hideBtn = () => [...document.querySelectorAll('button, [role=button]')].filter(visible).filter((b) => b.getBoundingClientRect().left > innerWidth * 0.5)
+        .find((b) => /hide|sembunyi|collapse|ciutkan|minimi[sz]e|close panel|tutup panel/i.test(`${b.getAttribute('aria-label') || ''} ${b.getAttribute('title') || ''} ${b.getAttribute('mattooltip') || ''} ${(b.innerText || '').slice(0, 40)}`));
+      for (let k = 0; k < 3 && !trig; k++) {
+        const hb = hideBtn();
+        if (!hb) break;
+        hb.click();
+        await sleep(1000);
+        done.push('panel Agen disembunyikan');
+        trig = findTrig();
+      }
+    }
+    if (!trig) {
+      const rb = [...document.querySelectorAll('button, [role=button]')].filter(visible).filter((b) => b.getBoundingClientRect().left > innerWidth * 0.5)
+        .map((b) => `${b.getAttribute('aria-label') || b.getAttribute('title') || (b.innerText || '').trim().slice(0, 20) || '?'}`).slice(0, 12).join(' | ');
+      return { ok: false, error: `Tombol setelan pembuatan di Flow tidak ditemukan (panel Agen belum tersembunyi?). Tombol di kanan layar: ${rb}` };
+    }
 
     trig.click();
     await sleep(700);

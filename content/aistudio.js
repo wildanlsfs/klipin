@@ -241,9 +241,23 @@
       });
       if (freshAudio && !isRunning()) {
         status('mengambil hasil audio…');
-        await sleep(300);
-        const res = await fetch(freshAudio.currentSrc || freshAudio.src);
-        const blob = await res.blob();
+        // Pastikan audio sudah lengkap & bisa didekode sebelum dikirim (naskah panjang: data bisa belum utuh).
+        let blob = null;
+        for (let t = 0; t < 12; t++) {
+          await sleep(t ? 1500 : 500);
+          const res = await fetch(freshAudio.currentSrc || freshAudio.src);
+          const b = await res.blob();
+          const buf = await b.arrayBuffer();
+          const dv = buf.byteLength > 44 ? new DataView(buf) : null;
+          const wavOk = !dv || String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3)) !== 'RIFF' || dv.getUint32(4, true) + 8 === buf.byteLength;
+          let decOk = false;
+          if (wavOk) {
+            const ac = new AudioContext();
+            try { await ac.decodeAudioData(buf.slice(0)); decOk = true; } catch {} finally { ac.close(); }
+          }
+          if (wavOk && decOk) { blob = b; break; }
+        }
+        if (!blob) throw new Error('Audio dari AI Studio tidak bisa didekode setelah beberapa kali ambil.');
         const base64 = await blobToBase64(blob);
         status('suara siap ✓');
         return { ok: true, mimeType: blob.type || 'audio/wav', base64 };
