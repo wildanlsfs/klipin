@@ -148,7 +148,12 @@ export async function cropToJpeg(src, w = 320, h = 200, quality = 0.86) {
 export async function configureFlow(tabId, ratio) {
   const r = await chrome.tabs.sendMessage(tabId, { type: 'TUYUL_FLOW_CONFIGURE', ratio, count: 1 }).catch(() => null);
   if (r?.ok && r.changed?.length) toast(`Flow diatur otomatis: ${r.changed.join(', ')}`, 'ok');
-  else if (r && !r.ok) toast(r.error, 'err');
+  else if (!r?.ok) {
+    const why = r?.error || 'tab Flow tidak menjawab';
+    toast(why, 'err');
+    // Jangan kirim prompt dengan setelan salah: mode Agen memakai Nano Banana 3 (kuota kecil) dan rasio 16:9.
+    if (!/sedang memproses/i.test(why)) throw new Error(`Flow belum diatur, prompt tidak dikirim. ${why}`);
+  }
   return r;
 }
 
@@ -242,6 +247,9 @@ export async function runFlowBatch({
       if (/tidak ditemukan|Receiving end/i.test(s.error)) {
         stopped = true;
         toast(s.error, 'err');
+      } else if (res?.quota && !stopped) {
+        stopped = true;
+        toast(`${s.error}. Pengiriman dihentikan.`, 'err');
       } else if (res?.unusual && !stopped) {
         // Flow menandai "aktivitas tidak biasa": berhenti kirim prompt lagi supaya kredit tidak terbuang
         stopped = true;

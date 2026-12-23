@@ -458,14 +458,23 @@ export function makeServer(sharedSecret, port = PORT) {
         audioTokens.delete(tok);
         return send(res, 404, { error: 'audio token invalid or expired' }, extOrigin);
       }
-      audioTokens.delete(tok);
-      res.writeHead(200, {
-        'Content-Type': 'application/octet-stream',
-        'Cache-Control': 'no-store',
-        'Access-Control-Allow-Origin': extOrigin,
-        Vary: 'Origin',
+      // Token tetap berlaku sampai tugasnya selesai (finish) atau kedaluwarsa: Chrome bisa mengulang GET sendiri
+      // saat koneksi putus, dan token sekali pakai membuat ulangan itu 404.
+      const stream = fs.createReadStream(entry.file);
+      stream.on('open', () => {
+        res.writeHead(200, {
+          'Content-Type': 'application/octet-stream',
+          'Cache-Control': 'no-store',
+          'Access-Control-Allow-Origin': extOrigin,
+          Vary: 'Origin',
+        });
+        stream.pipe(res);
       });
-      fs.createReadStream(entry.file).on('error', () => res.destroy()).pipe(res);
+      stream.on('error', (e) => {
+        log('audio gagal dibaca', e.code || e.message);
+        if (res.headersSent) res.destroy();
+        else send(res, 500, { error: `file audio tidak bisa dibaca (${e.code || e.message})` }, extOrigin);
+      });
       return;
     }
 

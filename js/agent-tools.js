@@ -180,7 +180,10 @@ export function createAgentTools(ctx) {
         const res = await fetch(`${ctx.agentUrl}/audio/${encodeURIComponent(token)}`, {
           headers: { 'x-klipin-client': ctx.getAgentClientId() },
         });
-        if (!res.ok) throw new Error(`Gagal mengambil stream audio dari MCP (${res.status}).`);
+        if (!res.ok) {
+          const why = await res.json().then((j) => j.error, () => '');
+          throw new Error(`Gagal mengambil stream audio dari MCP (${res.status}${why ? `: ${why}` : ''}).`);
+        }
         const blob = await res.blob();
         file = new File([blob], name || 'audio.wav');
       } else if (base64) {

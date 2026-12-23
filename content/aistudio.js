@@ -55,8 +55,31 @@
 
   // Tombol/kartu "Create new dialog" (bukan "Create new voice") di galeri Generate Speech.
   function findCreateDialogButton() {
+    const card = [...document.querySelectorAll('.create-dialog-card')].find(visible);
+    if (card) return card;
+    // Pilih elemen TERKECIL: wadah seluruh galeri juga memuat teks ini, dan titik tengahnya jatuh di kartu contoh
+    // ("The Guarded NPC") yang mengisi dialog bahasa Inggris.
+    const area = (el) => { const r = el.getBoundingClientRect(); return r.width * r.height; };
     return [...document.querySelectorAll('button, [role="button"], a, .card, [class*="card"]')].filter(visible)
-      .find((el) => /create new dialog/i.test(`${el.innerText || ''} ${el.getAttribute('aria-label') || ''}`)) || null;
+      .filter((el) => /create new dialog/i.test(`${el.innerText || ''} ${el.getAttribute('aria-label') || ''}`))
+      .sort((x, y) => area(x) - area(y))[0] || null;
+  }
+
+  const speechBlocks = () => [...document.querySelectorAll('textarea[aria-label="Speech block text"]')].filter(visible);
+
+  // Selalu mulai dari dialog kosong: tab bisa masih berisi contoh atau naskah sebelumnya, dan semua blok ikut dibacakan.
+  async function openBlankDialog() {
+    if (speechBlocks().length === 1 && !readField(speechBlocks()[0])) return;
+    if (speechBlocks().length) {
+      const fresh = [...document.querySelectorAll('button[aria-label="New chat"]')].find((b) => visible(b) && !b.disabled);
+      if (fresh) await clickReal(fresh, 1);
+    }
+    for (let i = 0; i < 20; i++) {
+      await sleep(700);
+      if (speechBlocks().length === 1 && !readField(speechBlocks()[0])) return;
+      const card = speechBlocks().length ? null : findCreateDialogButton();
+      if (card) { status('membuka dialog baru…'); await clickReal(card, 1 + (i % 2)); await sleep(1500); }
+    }
   }
 
   function findInputs() {
@@ -173,7 +196,28 @@
 
   function isRunning() {
     return [...document.querySelectorAll('button')].filter(visible)
-      .some((b) => /^(stop|cancel|generating)/i.test((b.innerText || '').trim()));
+      // teks tombol diawali nama ikon: "progress_activity Stop"
+      .some((b) => /(^|\s)(stop|cancel|generating)\b/i.test((b.innerText || '').trim()));
+  }
+
+  // Gaya suara: UI baru menaruh kolomnya di dalam menu tombol "Style".
+  async function setStyle(styleInstr) {
+    const find = () => [...document.querySelectorAll('textarea[aria-label="Describe the voice style"]')].find(visible);
+    if (!find()) {
+      const btn = [...document.querySelectorAll('button[aria-label="Style"]')].find(visible);
+      if (!btn) return false;
+      await clickReal(btn, 1);
+      for (let i = 0; i < 10 && !find(); i++) await sleep(200);
+    }
+    const el = find();
+    if (!el) return false;
+    await setFieldText(el, styleInstr);
+    for (const key of ['Enter', 'Escape']) {
+      el.dispatchEvent(new KeyboardEvent('keydown', { key, code: key, keyCode: key === 'Enter' ? 13 : 27, bubbles: true, cancelable: true }));
+      await sleep(400);
+    }
+    if (find()) { document.querySelector('.cdk-overlay-backdrop')?.click(); await sleep(400); }
+    return true;
   }
 
   function findAiStudioError() {
@@ -200,25 +244,20 @@
     if (isLoginOrGate()) return { ok: false, needsLogin: true, error: 'Belum login ke Google AI Studio.' };
 
     status('menyiapkan halaman AI Studio…');
+    await openBlankDialog();
     let inputs = findInputs();
-    let openedDialog = false;
-    for (let i = 0; i < 20 && !inputs.scriptEl; i++) {
-      await sleep(700);
-      inputs = findInputs();
-      // Halaman Generate Speech terbaru dibuka di galeri; kolom naskah baru ada setelah "Create new dialog".
-      if (!inputs.scriptEl && !openedDialog && i >= 2) {
-        const dlg = findCreateDialogButton();
-        if (dlg) { openedDialog = true; status('membuka dialog baru…'); await clickReal(dlg, 1); await sleep(800); }
-      }
-    }
     if (!inputs.scriptEl) throw new Error('Kolom naskah di AI Studio tidak ditemukan — pastikan halaman Generate Speech terbuka.');
 
     await ensureSingleSpeaker();
     if (voice) await selectVoice(voice);
     inputs = findInputs();
-    if (inputs.styleEl && styleInstr) await setFieldText(inputs.styleEl, styleInstr);
+    if (styleInstr && !(await setStyle(styleInstr)) && inputs.styleEl) await setFieldText(inputs.styleEl, styleInstr);
+    inputs = findInputs();
     await setFieldText(inputs.scriptEl, script);
     await sleep(300);
+
+    if (speechBlocks().length > 1) throw new Error(`Dialog AI Studio berisi ${speechBlocks().length} blok (contoh/naskah lain ikut terbaca). Muat ulang tab AI Studio lalu ulangi.`);
+    if (readField(findInputs().scriptEl) !== script.trim()) throw new Error('Naskah tidak masuk utuh ke AI Studio.');
 
     const prevSrcs = currentAudioSrcs();
     const runBtn = findRunButton();
@@ -229,6 +268,10 @@
     status('membuat suara di AI Studio…');
     await clickReal(runBtn, 1);
 
+    // Saat mulai, AI Studio memasang WAV sementara ±0,03 detik yang sah & bisa didekode. Jangan diterima:
+    // narasi tercepat pun tidak sampai 6 kata per detik.
+    const minSec = Math.max(0.3, script.trim().split(/\s+/).length / 6);
+    let lastSec = 0;
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
       await sleep(800);
@@ -241,23 +284,18 @@
       });
       if (freshAudio && !isRunning()) {
         status('mengambil hasil audio…');
-        // Pastikan audio sudah lengkap & bisa didekode sebelum dikirim (naskah panjang: data bisa belum utuh).
-        let blob = null;
-        for (let t = 0; t < 12; t++) {
-          await sleep(t ? 1500 : 500);
-          const res = await fetch(freshAudio.currentSrc || freshAudio.src);
-          const b = await res.blob();
-          const buf = await b.arrayBuffer();
-          const dv = buf.byteLength > 44 ? new DataView(buf) : null;
-          const wavOk = !dv || String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3)) !== 'RIFF' || dv.getUint32(4, true) + 8 === buf.byteLength;
-          let decOk = false;
-          if (wavOk) {
-            const ac = new AudioContext();
-            try { await ac.decodeAudioData(buf.slice(0)); decOk = true; } catch {} finally { ac.close(); }
-          }
-          if (wavOk && decOk) { blob = b; break; }
+        // Belum utuh / masih WAV sementara → kembali menunggu (elemen <audio> dicari ulang, src bisa berganti).
+        const blob = await fetch(freshAudio.currentSrc || freshAudio.src).then((r) => r.blob()).catch(() => null);
+        const buf = blob ? await blob.arrayBuffer() : new ArrayBuffer(0);
+        const dv = buf.byteLength > 44 ? new DataView(buf) : null;
+        const riff = dv && String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3)) === 'RIFF';
+        let sec = 0;
+        if (dv && (!riff || dv.getUint32(4, true) + 8 === buf.byteLength)) {
+          const ac = new AudioContext();
+          try { sec = (await ac.decodeAudioData(buf)).duration; } catch {} finally { ac.close(); }
         }
-        if (!blob) throw new Error('Audio dari AI Studio tidak bisa didekode setelah beberapa kali ambil.');
+        if (sec) lastSec = sec;
+        if (sec < minSec) { status('menunggu audio lengkap…'); continue; }
         const base64 = await blobToBase64(blob);
         status('suara siap ✓');
         return { ok: true, mimeType: blob.type || 'audio/wav', base64 };
@@ -274,7 +312,9 @@
         }
       }
     }
-    throw new Error('Timeout menunggu suara selesai dibuat di Google AI Studio.');
+    throw new Error(lastSec
+      ? `Audio dari AI Studio tidak lengkap (${lastSec.toFixed(1)} detik, minimal ${minSec.toFixed(0)} detik untuk naskah ini).`
+      : 'Timeout menunggu suara selesai dibuat di Google AI Studio.');
   }
 
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {

@@ -38,6 +38,11 @@
     return [...document.querySelectorAll('[contenteditable="true"], [role="textbox"]')].find(visible) || null;
   }
 
+  // Beranda Flow juga punya kolom prompt, tetapi mengirim dari sana membuka project baru dalam mode Agen
+  // (Nano Banana 3, 16:9). Jadi prompt hanya boleh dikirim dari dalam project.
+  const inProject = () => /\/project\//.test(location.pathname);
+  const projectReady = () => inProject() && !!findInput();
+
   function setInputValue(el, text) {
     el.focus();
     if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
@@ -181,30 +186,23 @@
 
   async function configure({ ratio = '16:9', count = 1 }) {
     const done = [];
-    // Mode Agen = AI chat yang memutuskan sendiri jumlah gambar & minta konfirmasi → lambat.
-    const agent = document.querySelector('button.agent-mode-chip')
-      || [...document.querySelectorAll('button')].filter(visible).find((b) => /\b(agen|agent)\b/i.test(`${b.getAttribute('aria-label') || ''} ${b.innerText || ''}`) && b.hasAttribute('aria-pressed'));
-    if (agent?.getAttribute('aria-pressed') === 'true') {
-      agent.click();
-      await sleep(900);
-      done.push('mode Agen dimatikan');
-    }
-    const findTrig = () => document.querySelector('button.settings-trigger-button')
+    // Mode Agen = AI chat yang memilih sendiri model, rasio & jumlah gambar → harus mati.
+    // Di proyek baru panel Agen terbuka di kanan; sakelar Agen & tombol setelan baru muncul setelah panel ditutup.
+    const findTrig = () => [...document.querySelectorAll('button.settings-trigger-button')].find(visible)
       || [...document.querySelectorAll('button')].filter(visible).find((b) => /\bx[1-4]\b/.test(b.innerText || '') && /setelan|settings/i.test(b.getAttribute('aria-label') || ''));
-    let trig = findTrig();
-    if (!trig) {
-      // Panel Agen di sidebar kanan harus disembunyikan dulu; baru kolom prompt dengan tombol setelan muncul.
-      // Tombol sembunyi dicari di separuh kanan layar (sidebar kiri punya "Ciutkan" sendiri).
-      const hideBtn = () => [...document.querySelectorAll('button, [role=button]')].filter(visible).filter((b) => b.getBoundingClientRect().left > innerWidth * 0.5)
-        .find((b) => /hide|sembunyi|collapse|ciutkan|minimi[sz]e|close panel|tutup panel/i.test(`${b.getAttribute('aria-label') || ''} ${b.getAttribute('title') || ''} ${b.getAttribute('mattooltip') || ''} ${(b.innerText || '').slice(0, 40)}`));
-      for (let k = 0; k < 3 && !trig; k++) {
-        const hb = hideBtn();
-        if (!hb) break;
-        hb.click();
-        await sleep(1000);
-        done.push('panel Agen disembunyikan');
-        trig = findTrig();
-      }
+    const agentOn = () => [...document.querySelectorAll('button[aria-pressed="true"]')].filter(visible)
+      .find((b) => b.matches('.agent-mode-chip') || /\b(agen|agent)\b/i.test(b.getAttribute('aria-label') || ''));
+    // Tombolnya berlabel "Tutup" saja, jadi dikenali dari ikon right_panel_close (hanya di separuh kanan layar).
+    const hideBtn = () => [...document.querySelectorAll('button, [role=button]')].filter(visible).filter((b) => b.getBoundingClientRect().left > innerWidth * 0.5)
+      .find((b) => /right_panel_close|hide|sembunyi|collapse|ciutkan|minimi[sz]e|close panel|tutup panel/i.test(`${b.getAttribute('aria-label') || ''} ${b.getAttribute('title') || ''} ${(b.innerText || '').slice(0, 40)}`));
+    let trig = null;
+    for (let k = 0; k < 8; k++) {
+      const hb = hideBtn();
+      const ag = hb ? null : agentOn();
+      if (hb) { hb.click(); done.push('panel Agen disembunyikan'); }
+      else if (ag) { ag.click(); done.push('mode Agen dimatikan'); }
+      else { trig = findTrig(); if (trig) break; }
+      await sleep(1000);
     }
     if (!trig) {
       const rb = [...document.querySelectorAll('button, [role=button]')].filter(visible).filter((b) => b.getBoundingClientRect().left > innerWidth * 0.5)
@@ -228,7 +226,19 @@
       return true;
     };
     const okImg = await pick((t) => /(^|\s)image(\s|$)/.test(t) || /^(image\s+)?(gambar|image)$/i.test(t), 'mode Gambar');
-    const okRatio = await pick((t) => t.split(' ').includes(ratio), `rasio ${ratio}`);
+    let okRatio = await pick((t) => t.split(' ').includes(ratio), `rasio ${ratio}`);
+    if (!okRatio) { // UI baru: rasio ada di menu turun
+      const inMenu = () => [...document.querySelectorAll('.cdk-overlay-container [role=menuitemradio], .cdk-overlay-container [role=menuitem], .cdk-overlay-container [role=option]')]
+        .filter(visible).find((b) => radioText(b).split(' ').includes(ratio));
+      const dd = [...pane.querySelectorAll('button')].filter(visible).find((b) => /rasio|ratio/i.test(b.getAttribute('aria-label') || ''));
+      if (dd && radioText(dd).split(' ').includes(ratio)) okRatio = true;
+      else if (dd) {
+        dd.click();
+        await sleep(600);
+        const it = inMenu();
+        if (it) { it.click(); await sleep(600); done.push(`rasio ${ratio}`); okRatio = true; }
+      }
+    }
     const okCount = await pick((t) => t === `x${count}`, `x${count} per prompt`);
     // Model: Nano Banana 2.1 dulu, cadangan 2 Lite. Nano Banana 3 punya kuota harian kecil.
     let model = '';
@@ -237,7 +247,8 @@
       pane = openPane() || pane;
       let el = [...pane.querySelectorAll('button, [role=radio], [role=option], [role=menuitem], [role=menuitemradio]')].filter(visible).find((b) => want(radioText(b)));
       if (!el) { // model mungkin ada di dropdown: buka pemilih model dulu
-        const dd = [...pane.querySelectorAll('button, [role=combobox]')].filter(visible).find((b) => /nano banana/i.test(radioText(b)));
+        const dd = [...pane.querySelectorAll('button, [role=combobox]')].filter(visible)
+          .find((b) => /nano banana/i.test(radioText(b)) || /model/i.test(b.getAttribute('aria-label') || ''));
         if (dd) {
           dd.click();
           await sleep(600);
@@ -254,7 +265,7 @@
     if (!model) return { ok: false, error: 'Model Nano Banana 2.1 / 2 Lite tidak ditemukan di setelan Flow. Pilih manual (Nano Banana 3 kuotanya kecil).' };
 
     const label = (trig.innerText || '').replace(/\s+/g, ' ');
-    const ok = okImg && okCount && label.includes(`x${count}`);
+    const ok = okImg && okRatio && okCount && !agentOn() && label.includes(`x${count}`);
     status(ok ? `Flow diatur: gambar ${okRatio ? ratio : ''} x${count}` : 'gagal mengatur Flow otomatis');
     return ok ? { ok, changed: done, label } : { ok, error: `Tidak bisa mengatur Flow otomatis (${label || '?'}). Atur manual: Gambar, ${ratio}, x${count}.` };
   }
@@ -387,6 +398,11 @@
         const banner = findFlowErrorBanner();
         for (const j of jobs) {
           if (j.done) continue;
+          if (/^Kuota model habis/.test(banner) && !j.quota0 && now - j.t0 > 3000) {
+            j.done = true;
+            j.reject(Object.assign(new Error(banner), { quota: true })); // jangan tunggu timeout 4 menit per scene
+            continue;
+          }
           if (banner && now - j.t0 > 3000 && /policy|violat|unsafe|blocked|diblokir|kebijakan/i.test(banner)) {
             j.done = true;
             j.reject(Object.assign(new Error(`Flow menolak prompt: ${banner}`), { policyError: true }));
@@ -411,8 +427,9 @@
 
   async function generate(msg) {
     const { prompt, label, timeoutMs = 240000 } = msg;
-    if (!findInput()) throw new Error('Kolom prompt Flow tidak ditemukan. Buka sebuah project di Flow dulu.');
-    const job = { want: norm(prompt), pre: mediaIds(), t0: 0, timeoutMs };
+    if (!projectReady()) throw new Error('Kolom prompt Flow tidak ditemukan. Buka sebuah project di Flow dulu.');
+    const quota0 = /^Kuota model habis/.test(findFlowErrorBanner()); // pesan lama di layar tidak dihitung
+    const job = { want: norm(prompt), pre: mediaIds(), t0: 0, timeoutMs, quota0 };
     const done = new Promise((resolve, reject) => Object.assign(job, { resolve, reject }));
     // Ketik & kirim satu per satu. Project yang baru dibuka tampil sebagai grid tanpa teks prompt;
     // tampilan per-prompt (.batch-container) baru muncul setelah prompt dikirim, jadi jalurnya
@@ -427,7 +444,7 @@
         await sleep(500);
         if (batchOf(job.want)) return null;
       }
-      return waitFresh(msg);
+      return waitFresh({ ...msg, quota0 });
     });
     if (legacy) return legacy;
     job.t0 = Date.now();
@@ -449,7 +466,7 @@
   }
 
   // Cara lama (satu per satu): gambar baru = gambar yang belum pernah terlihat di halaman.
-  async function waitFresh({ label, count = 1, timeoutMs = 180000 }) {
+  async function waitFresh({ label, count = 1, timeoutMs = 180000, quota0 = false }) {
     status(`${label}: menunggu gambar…`);
 
     const t0 = Date.now();
@@ -457,6 +474,7 @@
     while (Date.now() - t0 < timeoutMs) {
       await sleep(1000);
       const banner = findFlowErrorBanner();
+      if (!quota0 && /^Kuota model habis/.test(banner)) throw Object.assign(new Error(banner), { quota: true });
       if (banner && Date.now() - t0 > 3000 && /policy|violat|unsafe|blocked|diblokir|kebijakan/i.test(banner)) {
         throw Object.assign(new Error(`Flow menolak prompt: ${banner}`), { policyError: true });
       }
@@ -512,7 +530,7 @@
       const label = (b.getAttribute('aria-label') || '').toLowerCase();
       const all = `${txt} ${label}`;
       if (/sign out|keluar|help|bantuan|feedback|masukan|settings|setelan/.test(all)) return -10;
-      if (/new project|proyek baru|create project|buat proyek/.test(all)) return 10;
+      if (/new project|pro(ject|yek) baru|create project|buat pro(ject|yek)/.test(all)) return 10;
       if (/create with flow|mulai membuat|get started/.test(all)) return 6;
       if (/\badd\b|\bplus\b|\+\s*(new|baru)?/.test(all) && txt.length < 24) return 4;
       return 0;
@@ -522,19 +540,19 @@
   }
 
   async function ensureNewProject() {
-    if (findInput()) return { ok: true, alreadyInProject: true, url: location.href };
+    if (projectReady()) return { ok: true, alreadyInProject: true, url: location.href };
     if (isLoginOrGate()) {
       return { ok: false, needsLogin: true, error: 'Belum login ke Google Flow — silakan login dulu di tab Flow.' };
     }
     status('membuka project baru di Flow…');
     for (let attempt = 1; attempt <= 6; attempt++) {
-      if (findInput()) return { ok: true, url: location.href };
+      if (projectReady()) return { ok: true, url: location.href };
       const btn = findNewProjectButton();
       if (btn) {
         await clickReal(btn, attempt);
         for (let i = 0; i < 30; i++) {
           await sleep(500);
-          if (findInput()) {
+          if (projectReady()) {
             status('project baru siap ✓');
             return { ok: true, url: location.href };
           }
@@ -550,7 +568,7 @@
 
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (msg?.type === 'TUYUL_PING') {
-      sendResponse({ ok: true, hasInput: !!findInput(), needsLogin: isLoginOrGate(), url: location.href });
+      sendResponse({ ok: true, hasInput: projectReady(), needsLogin: isLoginOrGate(), url: location.href });
       return false;
     }
     if (msg?.type === 'TUYUL_FLOW_NEW_PROJECT') {
@@ -573,7 +591,7 @@
       // active dikurangi SEBELUM membalas, supaya prompt berikutnya tidak tertolak
       generate(msg)
         .then((r) => { active--; sendResponse({ ok: true, ...r }); })
-        .catch((e) => { active--; status(`gagal — ${e.message}`); sendResponse({ ok: false, error: e.message, policyError: !!e.policyError, unusual: !!e.unusual }); });
+        .catch((e) => { active--; status(`gagal — ${e.message}`); sendResponse({ ok: false, error: e.message, policyError: !!e.policyError, unusual: !!e.unusual, quota: !!e.quota }); });
       return true; // respons async
     }
     return false;
