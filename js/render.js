@@ -4,6 +4,7 @@
 import { Muxer, ArrayBufferTarget, FileSystemWritableFileStreamTarget } from '../lib/mp4-muxer.mjs';
 import { resample, findPauses } from './audio.js';
 import { subtitleCues } from './scenes.js';
+import { buildShots, shotCamera, timeCallouts, findStamps, sfxPlan, mixSfx } from './motion.js';
 
 const AUDIO_RATE = 48000;
 const FADE = 0.4; // detik crossfade antar scene
@@ -31,6 +32,14 @@ const withTimeout = (promise, ms, onTimeout) => Promise.race([
   promise,
   new Promise((_, reject) => setTimeout(() => reject(onTimeout()), ms)),
 ]);
+
+// Memberi giliran ke event loop tanpa setTimeout: di panel/tab latar belakang Chrome hanya menjalankan
+// setTimeout sekali per menit, sehingga render tersendat dan salah dikira encoder macet.
+const nextTask = () => new Promise((resolve) => {
+  const { port1, port2 } = new MessageChannel();
+  port1.onmessage = () => { port1.close(); resolve(); };
+  port2.postMessage(0);
+});
 
 async function pickVideoConfig(w, h, fps, hardwareAcceleration = 'no-preference') {
   if (typeof VideoEncoder === 'undefined') {
@@ -258,6 +267,37 @@ function drawCallout(ctx, text, w, h, age) {
   ctx.restore();
 }
 
+// Stempel merah yang "jatuh" ke layar saat narator mematahkan dugaan penonton.
+function drawStamp(ctx, text, w, h, age, left) {
+  const vertical = h > w;
+  const label = hookCase(text);
+  let size = Math.round(vertical ? w * 0.13 : h * 0.13);
+  ctx.save();
+  ctx.font = HOOK_FONT(size);
+  const maxW = w * (vertical ? 0.68 : 0.5);
+  size = Math.round(size * Math.min(1, maxW / ctx.measureText(label).width));
+  ctx.font = HOOK_FONT(size);
+  const bw = ctx.measureText(label).width + size * 0.8, bh = size * 1.5;
+  const k = Math.min(1, age / 0.12);
+  const scale = 1 + 0.9 * (1 - k) ** 2;
+  ctx.translate(vertical ? w * 0.46 : w / 2, h * (vertical ? 0.36 : 0.4));
+  ctx.rotate(-0.13);
+  ctx.scale(scale, scale);
+  ctx.globalAlpha = Math.min(1, age / 0.06, Math.max(0, left / 0.12));
+  ctx.fillStyle = 'rgba(255,255,255,.92)';
+  ctx.beginPath();
+  ctx.roundRect(-bw / 2, -bh / 2, bw, bh, size * 0.16);
+  ctx.fill();
+  ctx.lineWidth = Math.max(5, size * 0.1);
+  ctx.strokeStyle = '#d61f1f';
+  ctx.stroke();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#d61f1f';
+  ctx.fillText(label, 0, size * 0.05);
+  ctx.restore();
+}
+
 // 16:9 dengan dua sisi: berdampingan dalam satu baris, kiri merah | kanan hijau.
 function drawHookSides(ctx, parts, w, h, alpha) {
   const half = w / 2;
@@ -301,7 +341,7 @@ function drawHookSides(ctx, parts, w, h, alpha) {
  * @param {object|null} o.audio  { samples, sampleRate }
  * @param {FileSystemFileHandle|null} o.fileHandle  tujuan simpan (null → kembalikan Blob)
  */
-const STALL_MS = 20000; // encoder tidak mengeluarkan apa pun selama ini → dianggap macet
+const STALL_MS = 20000; // encoder tidak menerima/mengeluarkan frame selama ini → dianggap macet
 
 function drawSafeZoneOverlay(ctx, w, h) {
   ctx.save();
@@ -323,10 +363,20 @@ function drawSafeZoneOverlay(ctx, w, h) {
   ctx.restore();
 }
 
+// Semua yang bergerak mengikuti narasi. `motion` false = gaya lama (crossfade + zoom pelan, angka di awal scene).
+export function motionPlan({ scenes, timeline, cues, callouts = [], hook = null, motion = true }) {
+  if (!motion) return { shots: null, callouts, stamps: [] };
+  return {
+    shots: buildShots(timeline, cues, { long: (timeline.at(-1)?.end || 0) > 120 }),
+    callouts: timeCallouts(callouts, cues),
+    stamps: findStamps(scenes, cues, { from: hook ? hook.sec : 0 }),
+  };
+}
+
 /**
  * Gambar satu frame video pada waktu `t` (dipakai saat render MP4 dan live preview UI).
  */
-export function drawFrame(ctx, { w, h, t, timeline, cues = [], hook = null, callouts = [], showSafeZone = false, cueState = null }) {
+export function drawFrame(ctx, { w, h, t, timeline, cues = [], hook = null, callouts = [], shots = null, stamps = [], showSafeZone = false, cueState = null }) {
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, w, h);
   if (!timeline?.length) return;
@@ -337,13 +387,18 @@ export function drawFrame(ctx, { w, h, t, timeline, cues = [], hook = null, call
   const sc = timeline[si];
   const p = Math.min(1, Math.max(0, (t - sc.start) / Math.max(0.001, sc.end - sc.start)));
   const into = t - sc.start;
-  if (si > 0 && into < FADE && timeline[si - 1].bmp) {
+  const shot = shots && (shots.find((x) => t >= x.start && t < x.end) || shots.at(-1));
+  if (shot) {
+    const bmp = timeline[shot.si].bmp;
+    const cam = shotCamera(shot, t);
+    if (bmp) drawCover(ctx, bmp, w, h, cam.zoom, cam.panX, cam.panY, 1);
+  } else if (si > 0 && into < FADE && timeline[si - 1].bmp) {
     const prev = timeline[si - 1];
     const pp = Math.min(1, (t - prev.start) / Math.max(0.001, prev.end - prev.start));
     const kb0 = kenBurns(prev.k, pp);
     drawCover(ctx, prev.bmp, w, h, kb0.zoom, kb0.panX, kb0.panY, 1);
   }
-  if (sc.bmp) {
+  if (!shot && sc.bmp) {
     const kb = kenBurns(sc.k, p);
     drawCover(ctx, sc.bmp, w, h, kb.zoom, kb.panX, kb.panY, si > 0 && into < FADE ? into / FADE : 1);
   }
@@ -356,6 +411,8 @@ export function drawFrame(ctx, { w, h, t, timeline, cues = [], hook = null, call
   }
   const co = callouts.find((c) => t >= c.start && t < c.end);
   if (co && !(hook && t < hook.sec)) drawCallout(ctx, co.text, w, h, t - co.start);
+  const st = stamps.find((x) => t >= x.start && t < x.end);
+  if (st) drawStamp(ctx, st.text, w, h, t - st.start, st.end - t);
   if (hook && t < hook.sec) drawHook(ctx, hook.text, w, h, Math.min(1, (hook.sec - t) / 0.3));
   if (showSafeZone) drawSafeZoneOverlay(ctx, w, h);
 }
@@ -377,7 +434,7 @@ export function padPcm(pcm, totalSec, rate) {
   return out;
 }
 
-export async function renderMp4({ scenes, audio, pauses, ratio, res, fps, subtitles, hook, callouts, tailSec = 0, fileHandle, onProgress, signal }) {
+export async function renderMp4({ scenes, audio, pauses, ratio, res, fps, subtitles, hook, callouts, motion = true, sfx = true, tailSec = 0, fileHandle, onProgress, signal }) {
   const { w, h } = outputSize(ratio, res);
   const usable = scenes.filter((s) => s.image);
   if (!usable.length) throw new RenderError('Belum ada gambar scene.', { hint: 'Buat gambar dulu di langkah 4.' });
@@ -398,13 +455,18 @@ export async function renderMp4({ scenes, audio, pauses, ratio, res, fps, subtit
       }
     };
     const timeline = scenes.map((s, idx) => ({ start: s.start, end: s.end, bmp: bitmaps.get(nearestWithImage(idx).i), k: idx }));
-    const cues = subtitles ? subtitleCues(scenes, pauses || (audio ? findPauses(audio) : [])) : [];
+    const allCues = subtitleCues(scenes, pauses || (audio ? findPauses(audio) : []));
+    const activeHook = hook?.text?.trim() ? hook : null;
+    const plan = motionPlan({
+      scenes, timeline, cues: allCues, hook: activeHook, motion,
+      callouts: (callouts || []).filter((c) => c.text?.trim() && c.end > c.start).sort((a, b) => a.start - b.start),
+    });
     onProgress?.({ phase: 'Menyiapkan audio…', pct: 0 });
     const acfg = audio ? await pickAudioConfig() : null;
-    const pcm = acfg ? padPcm((await resample(audio, AUDIO_RATE)).samples, total, AUDIO_RATE) : null;
+    let pcm = acfg ? padPcm((await resample(audio, AUDIO_RATE)).samples, total, AUDIO_RATE) : null;
+    if (pcm && sfx) pcm = mixSfx(pcm, sfxPlan({ ...plan, shots: plan.shots || [] }), AUDIO_RATE);
     const job = {
-      w, h, fps, total, timeline, cues, hook: hook?.text?.trim() ? hook : null,
-      callouts: (callouts || []).filter((c) => c.text?.trim() && c.end > c.start).sort((a, b) => a.start - b.start),
+      w, h, fps, total, timeline, cues: subtitles ? allCues : [], hook: activeHook, ...plan,
       acfg, pcm, fileHandle, onProgress, signal,
     };
 
@@ -431,7 +493,7 @@ export async function renderMp4({ scenes, audio, pauses, ratio, res, fps, subtit
   }
 }
 
-async function encodeOnce({ w, h, fps, total, timeline, cues, hook, callouts, acfg, pcm, fileHandle, onProgress, signal }, hardwareAcceleration) {
+async function encodeOnce({ w, h, fps, total, timeline, cues, hook, callouts, shots, stamps, acfg, pcm, fileHandle, onProgress, signal }, hardwareAcceleration) {
   onProgress?.({ phase: 'Menyiapkan encoder video…', pct: 0 });
   const vcfg = await pickVideoConfig(w, h, fps, hardwareAcceleration);
 
@@ -461,6 +523,7 @@ async function encodeOnce({ w, h, fps, total, timeline, cues, hook, callouts, ac
     encErr ||= Object.assign(new RenderError(`Encoder ${what} error.`, { detail: e?.message || String(e) }), { encoder: true });
   };
   const venc = new VideoEncoder({ output: (c, m) => { lastOut = performance.now(); muxer.addVideoChunk(c, m); }, error: fail('video') });
+  venc.addEventListener('dequeue', () => { lastOut = performance.now(); }); // frame diterima encoder = masih hidup
   try {
     venc.configure(vcfg);
   } catch (e) {
@@ -509,7 +572,7 @@ async function encodeOnce({ w, h, fps, total, timeline, cues, hook, callouts, ac
       if (signal?.aborted) throw new DOMException('Render dibatalkan', 'AbortError');
       if (encErr) throw encErr;
       const t = f / fps;
-      drawFrame(ctx, { w, h, t, timeline, cues, hook, callouts, cueState });
+      drawFrame(ctx, { w, h, t, timeline, cues, hook, callouts, shots, stamps, cueState });
 
       feedAudioUntil(t + 1);
       const frame = new VideoFrame(canvas, { timestamp: Math.round((f * 1e6) / fps), duration: Math.round(1e6 / fps) });
@@ -526,7 +589,7 @@ async function encodeOnce({ w, h, fps, total, timeline, cues, hook, callouts, ac
       }
       if (f % 15 === 0) {
         onProgress?.({ phase: 'Render', pct: f / nFrames, elapsed: (performance.now() - t0) / 1000 });
-        await new Promise((r) => setTimeout(r, 0));
+        await nextTask();
       }
     }
     feedAudioUntil(Infinity);

@@ -140,10 +140,21 @@ export function compactRules(kind, list) {
 // Gaya visual efektif: bawaan (prompt bisa diganti pengguna) + gaya buatan pengguna.
 export function visualStyles(s) {
   return [
-    ...VISUAL_STYLES.map((v) => ({ ...v, builtin: true, prompt: s.styleOverrides?.[v.id] || v.prompt })),
+    ...VISUAL_STYLES.map((v) => ({ ...v, builtin: true, prompt: s.styleOverrides?.[v.id] || v.prompt,
+      // Prompt gaya yang diganti pengguna tidak boleh ditimpa kunci bawaan
+      ...(s.styleOverrides?.[v.id] ? { mono: false, lock: '' } : {}) })),
     ...(s.customStyles || []).filter((v) => v.prompt?.trim()).map((v) => ({ emoji: '🖌️', ...v, builtin: false })),
   ];
 }
+
+// Kunci gaya (mis. hitam putih) selalu ada di akhir prompt, juga bila AI lupa atau prompt diedit manual.
+export function lockStyle(prompt, style) {
+  const p = String(prompt || '').trim();
+  if (!style?.lock || p.includes(style.lock)) return p;
+  return `${p.replace(/[.\s]+$/, '')}. ${style.lock}`;
+}
+
+const MONO_NOTE = 'Gaya ini HITAM PUTIH: jangan menyebut warna apa pun di prompt. Bedakan tokoh dan benda lewat bentuk, pola, atau isian hitam pekat (mis. topi caping, celemek bergaris, kemeja kotak-kotak, jas hitam). Aturan lain yang menyebut warna diganti dengan ini.';
 
 // Aturan naskah yang berlaku. Aturan 'loop' hanya jika kotak Loop dicentang; saat itu kalimat
 // penyambung menggantikan pertanyaan komentar di akhir ('commentEnd').
@@ -661,7 +672,7 @@ export async function scenePrompts(s, { title, visualStyle, ratio, scenes, chara
   const out = await generateJSON(s, 'scene', `Kamu adalah art director untuk video faceless "${title}".
 Buat prompt gambar (Bahasa Inggris) untuk setiap scene narasi di bawah. Gambar akan dibuat dengan Google Flow (Imagen), rasio ${ratio}.
 
-Gaya visual WAJIB (sama di semua scene): ${visualStyle.prompt}${visualStyle.guide ? `\nPanduan gaya ini: ${visualStyle.guide}` : ''}
+Gaya visual WAJIB (sama di semua scene): ${visualStyle.prompt}${visualStyle.guide ? `\nPanduan gaya ini: ${visualStyle.guide}` : ''}${visualStyle.mono ? `\n${MONO_NOTE}` : ''}
 ${characterNote ? `Konsistensi karakter/tempat: ${characterNote}` : ''}
 
 Aturan prompt:
@@ -727,7 +738,7 @@ Video:
 - Format cerita: ${format.label} (${format.hint})
 - Gaya narasi: ${narrStyle.label}; nada teks thumbnail: ${THUMB_TONE[narrStyle.id] || 'sesuai gaya narasi'}
 - Rasio: ${ratio || '16:9'}${tall ? ' (vertikal, Shorts)' : ''}
-- Gaya visual (WAJIB sama dengan video): ${visualStyle.prompt}
+- Gaya visual (WAJIB sama dengan video): ${visualStyle.prompt}${visualStyle.mono ? `\n- ${MONO_NOTE}` : ''}
 
 Naskah:
 ${script.slice(0, 6000)}
@@ -815,7 +826,7 @@ Balas HANYA JSON: {"callouts":[{"i":<nomor scene>,"text":""}]}`, (o) => Array.is
 
 export async function characterBible(s, { title, script, visualStyle }) {
   try {
-    const out = await generateJSON(s, 'scene', `Dari naskah video "${title}" berikut, tulis catatan singkat (maks 70 kata, Bahasa Inggris) tentang tokoh utama, tempat, dan era yang akan muncul berulang, supaya gambar antar scene konsisten. Beri tiap tokoh ciri visual tetap; pihak yang merugikan dalam cerita (mis. perantara yang mengambil untung, pesaing) jadikan tokoh antagonis dengan ciri jelas (mis. sunglasses and a dark suit). Gaya visual: ${visualStyle.label}.
+    const out = await generateJSON(s, 'scene', `Dari naskah video "${title}" berikut, tulis catatan singkat (maks 70 kata, Bahasa Inggris) tentang tokoh utama, tempat, dan era yang akan muncul berulang, supaya gambar antar scene konsisten. Beri tiap tokoh ciri visual tetap; pihak yang merugikan dalam cerita (mis. perantara yang mengambil untung, pesaing) jadikan tokoh antagonis dengan ciri jelas (mis. sunglasses and a dark suit). Gaya visual: ${visualStyle.label}.${visualStyle.mono ? ` ${MONO_NOTE}` : ''}
 Naskah:
 ${script.slice(0, 6000)}
 

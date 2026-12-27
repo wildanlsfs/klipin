@@ -5,7 +5,7 @@ import {
 import * as llm from './llm.js';
 import * as audioLib from './audio.js';
 import { scenesFromScript, scenesFromTranscript, retimeScenes, subtitleCues, fmtTime } from './scenes.js';
-import { renderMp4, outputSize, drawFrame, DEFAULT_TAIL_SEC } from './render.js';
+import { renderMp4, outputSize, drawFrame, motionPlan, DEFAULT_TAIL_SEC } from './render.js';
 import { kvGet, kvSet, kvDel, mediaGet, mediaSet, mediaClearProject, saveStateClean, loadStateHydrated } from './store.js';
 import { h, toast, errMsg, fillSelect } from './dom.js';
 import { checkUpdate, downloadUpdate } from './update.js';
@@ -47,6 +47,8 @@ const DEFAULT_STATE = {
   subtitles: true,
   hook: { on: true, text: '', auto: '' },
   callouts: { on: true, list: [], auto: '' },
+  motion: true,
+  sfx: true,
   yt: null,
 };
 
@@ -1062,16 +1064,17 @@ async function renderPreview() {
     start: s.start, end: s.end, k: idx, bmp: await getPreviewBitmap(s.image),
   })));
   if (seq !== previewSeq) return;
-  const cues = S.subtitles ? subtitleCues(S.scenes, audioPauses()) : [];
+  const cues = subtitleCues(S.scenes, audioPauses());
   const hook = S.hook?.on && S.hook.text?.trim() ? { text: S.hook.text, sec: 2 } : null;
   const byI = new Map(S.scenes.map((x) => [x.i, x]));
   const callouts = S.callouts?.on ? (S.callouts.list || []).map((c) => {
     const sc = byI.get(c.i);
-    return sc && { text: c.text, start: Math.max(sc.start + 0.15, hook ? hook.sec : 0), end: sc.end };
+    return sc && { text: c.text, sceneStart: sc.start, start: Math.max(sc.start + 0.15, hook ? hook.sec : 0), end: sc.end };
   }).filter(Boolean) : [];
 
   drawFrame(canvas.getContext('2d'), {
-    w, h: hh, t, timeline, cues, hook, callouts,
+    w, h: hh, t, timeline, cues: S.subtitles ? cues : [], hook,
+    ...motionPlan({ scenes: S.scenes, timeline, cues, callouts, hook, motion: S.motion }),
     showSafeZone: $('#previewSafeZone').checked,
   });
 }
@@ -1094,6 +1097,8 @@ function renderSummary() {
 $('#resyncBtn').addEventListener('click', () => { resyncScenes(); renderSummary(); initPreviewSlider(); });
 
 $('#subtitles').addEventListener('change', (e) => { S.subtitles = e.target.checked; save(); renderPreview(); });
+$('#motionOn').addEventListener('change', (e) => { S.motion = e.target.checked; save(); renderPreview(); });
+$('#sfxOn').addEventListener('change', (e) => { S.sfx = e.target.checked; save(); });
 $('#hookOn').addEventListener('change', (e) => { S.hook.on = e.target.checked; $('#hookBox').classList.toggle('hidden', !S.hook.on); save(); renderPreview(); });
 $('#hookText').addEventListener('input', (e) => { S.hook.text = e.target.value; S.hook.auto = ''; save(); renderPreview(); });
 $('#calloutOn').addEventListener('change', (e) => { S.callouts.on = e.target.checked; $('#calloutBox').classList.toggle('hidden', !S.callouts.on); save(); renderPreview(); });
@@ -1144,7 +1149,7 @@ async function calloutsForRender(hook) {
   const byI = new Map(S.scenes.map((x) => [x.i, x]));
   return S.callouts.list.map((c) => {
     const sc = byI.get(c.i);
-    return sc && { text: c.text, start: Math.max(sc.start + 0.15, hook ? hook.sec : 0), end: sc.end };
+    return sc && { text: c.text, sceneStart: sc.start, start: Math.max(sc.start + 0.15, hook ? hook.sec : 0), end: sc.end };
   }).filter(Boolean);
 }
 
@@ -1227,7 +1232,7 @@ async function renderVideo(fileHandle = null, onProgress = () => {}) {
     const callouts = await calloutsForRender(hook);
     renderPreview();
     return await renderMp4({
-      scenes: S.scenes, audio: currentAudio(), pauses: audioPauses(), ratio: S.ratio, res: S.res, fps: S.fps, subtitles: S.subtitles, hook, callouts,
+      scenes: S.scenes, audio: currentAudio(), pauses: audioPauses(), ratio: S.ratio, res: S.res, fps: S.fps, subtitles: S.subtitles, hook, callouts, motion: S.motion, sfx: S.sfx,
       tailSec: S.loop && S.minutes < 2 ? 0 : DEFAULT_TAIL_SEC,
       fileHandle, signal: renderAbort.signal,
       onProgress: ({ phase, pct, elapsed }) => {
@@ -1784,6 +1789,7 @@ async function resetProject() {
   const keep = {
     preset: S.preset, lang: S.lang, visualStyle: S.visualStyle, ratio: S.ratio, minutes: S.minutes, sceneSec: S.sceneSec,
     ttsEngine: S.ttsEngine, ttsVoices: S.ttsVoices, res: S.res, fps: S.fps, subtitles: S.subtitles,
+    motion: S.motion, sfx: S.sfx,
     hook: { ...DEFAULT_STATE.hook, on: S.hook?.on !== false },
     callouts: { ...DEFAULT_STATE.callouts, on: S.callouts?.on !== false },
   };
@@ -1922,6 +1928,8 @@ function initUI() {
   $('#maxPause').value = String(S.maxPause);
   showTrim();
   $('#subtitles').checked = S.subtitles;
+  $('#motionOn').checked = S.motion;
+  $('#sfxOn').checked = S.sfx;
   S.hook = { ...DEFAULT_STATE.hook, ...S.hook };
   $('#hookOn').checked = S.hook.on;
   $('#hookText').value = S.hook.text;

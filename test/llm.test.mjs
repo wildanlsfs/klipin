@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { FORMATS, VISUAL_STYLES, VISUAL_STYLE_CATS, STYLE_PREVIEW_SUBJECT, VOICES } from '../js/data.js';
-import { cleanScript, parseJSON, compactRules, rulesFor, scriptRules, targetWords, normalizeCreativeBrief, OPENAI_VOICES, parseVoicesPayload, englishPromptGuide } from '../js/llm.js';
+import { cleanScript, parseJSON, compactRules, rulesFor, scriptRules, targetWords, normalizeCreativeBrief, OPENAI_VOICES, parseVoicesPayload, englishPromptGuide, visualStyles, lockStyle } from '../js/llm.js';
 
 test('cleanScript strips markdown headings and formatting without dropping lines starting with * or **', () => {
   const raw = '# Judul Video\n**Fakta pertama** terjadi di Jakarta.\n*Catatan penting* tetap harus dibaca narator.\n- Poin daftar';
@@ -157,4 +157,15 @@ test('format & gaya narasi gosip: Shorts 135 kata, lewati aturan yang bertabraka
   const n = NARRATION_STYLES.find((x) => x.id === 'gosip');
   assert.ok(n && n.tts.id && n.tts.en && n.script);
   assert.ok(THUMB_TYPES.some((t) => t.formats.includes('gosip')));
+});
+
+test('stickman is locked to black and white, once, and not when the user overrides the style', () => {
+  const st = visualStyles({}).find((v) => v.id === 'stickman');
+  const once = lockStyle('A farmer weighs a sack.', st);
+  assert.ok(once.startsWith('A farmer weighs a sack. Strictly black and white'));
+  assert.equal(lockStyle(once, st), once);
+  const custom = visualStyles({ styleOverrides: { stickman: 'colorful stickman' } }).find((v) => v.id === 'stickman');
+  assert.equal(lockStyle('A farmer.', custom), 'A farmer.');
+  const other = visualStyles({}).find((v) => v.id === 'whiteboard');
+  assert.equal(lockStyle('A farmer.', other), 'A farmer.');
 });

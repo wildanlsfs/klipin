@@ -200,7 +200,7 @@ export async function runFlowBatch({
       if (!polling && targets.length > 1) await gate();
       polling = false;
       res = await chrome.tabs.sendMessage(c.tab.id, {
-        type: 'TUYUL_FLOW_GENERATE', prompt: promptToSend, label: `Scene ${s.i}/${totalScenes}`, count: 1,
+        type: 'TUYUL_FLOW_GENERATE', prompt: llm.lockStyle(promptToSend, visualStyle), label: `Scene ${s.i}/${totalScenes}`, count: 1,
       }).catch((e) => ({ ok: false, error: errMsg(e) }));
       if (res?.ok) break;
       const err = res?.error || '';
