@@ -1,4 +1,4 @@
-// Gerak cepat ala Shorts: potongan kamera, waktu muncul angka/stempel mengikuti kata narator, dan efek suara.
+// Gerak mengikuti narasi: potongan gambar, waktu muncul angka/stempel mengikuti kata narator, dan efek suara.
 // Semua fungsi murni (tanpa DOM) supaya dipakai bersama oleh render, pratinjau, dan tes.
 
 import { spokenWeight, splitSentences } from './scenes.js';
@@ -101,41 +101,17 @@ export function findStamps(scenes, cues, { from = 2, max = 2 } = {}) {
   return out;
 }
 
-// ------------------------------------------------------------------ potongan kamera
+// ------------------------------------------------------------------ potongan gambar
 
-const MIN_SHOT = 1;
-// Tiap scene dipecah menjadi beberapa bidikan ±2 detik (video panjang ±3,5 detik), dipotong di awal potongan ucapan.
-export function buildShots(timeline, cues = [], { long = false } = {}) {
-  const gap = long ? 3.5 : 2;
-  const shots = [];
-  timeline.forEach((s, si) => {
-    const dur = s.end - s.start;
-    const n = Math.max(1, Math.round(dur / gap));
-    const cuts = [s.start];
-    for (let j = 1; j < n; j++) {
-      const want = s.start + (dur * j) / n;
-      const near = cues.map((c) => c.start).filter((t) => Math.abs(t - want) < 0.6)
-        .sort((a, b) => Math.abs(a - want) - Math.abs(b - want))[0] ?? want;
-      if (near - cuts.at(-1) >= MIN_SHOT && s.end - near >= MIN_SHOT) cuts.push(near);
-    }
-    cuts.forEach((t, j) => shots.push({ si, j, start: t, end: cuts[j + 1] ?? s.end }));
-  });
-  return shots;
+// Satu scene = satu bidikan. Gambar hanya berganti saat isinya berganti; tidak ada zoom kejut pada gambar yang sama.
+export function buildShots(timeline) {
+  return timeline.map((s, si) => ({ si, start: s.start, end: s.end }));
 }
 
-// Bidikan pertama lebar (isi gambar terbaca), berikutnya mendekat bergantian sisi.
+// Gambar selalu tampil utuh dengan gerak sangat pelan (3% sepanjang scene), tanpa lompatan.
 export function shotCamera(shot, t) {
   const p = Math.min(1, Math.max(0, (t - shot.start) / Math.max(0.001, shot.end - shot.start)));
-  const side = shot.si % 2 ? 1 : -1;
-  const age = Math.max(0, t - shot.start);
-  if (shot.j === 0) {
-    // masuk scene baru: sedikit membesar lalu mengendap dalam ±5 frame; frame 0 video langsung utuh
-    const settle = shot.start > 0 ? 0.05 * (1 - Math.min(1, age / 0.17)) ** 2 : 0;
-    return { zoom: 1.02 + 0.06 * p + settle, panX: 0, panY: 0 };
-  }
-  const k = 1 - (1 - Math.min(1, age / 0.13)) ** 3;
-  const target = shot.j % 2 ? 1.24 : 1.13;
-  return { zoom: 1.06 + (target - 1.06) * k + 0.04 * p, panX: side * (shot.j % 2 ? 0.35 : -0.35) * k, panY: 0.25 * k };
+  return { zoom: 1 + 0.03 * p, panX: 0, panY: 0 };
 }
 
 // ------------------------------------------------------------------ efek suara (disintesis, tanpa file)
@@ -169,7 +145,7 @@ export function sfxPlan({ shots = [], callouts = [], stamps = [] }) {
   ];
   let last = 0;
   for (const s of shots) {
-    if (s.j || s.start - last < 6 || plan.some((x) => x.kind !== 'whoosh' && Math.abs(x.t - s.start) < 0.4)) continue;
+    if (s.start - last < 6 || plan.some((x) => x.kind !== 'whoosh' && Math.abs(x.t - s.start) < 0.4)) continue;
     plan.push({ t: Math.max(0, s.start - 0.1), kind: 'whoosh' });
     last = s.start;
   }

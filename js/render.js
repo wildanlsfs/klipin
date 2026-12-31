@@ -367,7 +367,7 @@ function drawSafeZoneOverlay(ctx, w, h) {
 export function motionPlan({ scenes, timeline, cues, callouts = [], hook = null, motion = true }) {
   if (!motion) return { shots: null, callouts, stamps: [] };
   return {
-    shots: buildShots(timeline, cues, { long: (timeline.at(-1)?.end || 0) > 120 }),
+    shots: buildShots(timeline),
     callouts: timeCallouts(callouts, cues),
     stamps: findStamps(scenes, cues, { from: hook ? hook.sec : 0 }),
   };

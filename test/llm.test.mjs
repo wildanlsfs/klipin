@@ -159,13 +159,12 @@ test('format & gaya narasi gosip: Shorts 135 kata, lewati aturan yang bertabraka
   assert.ok(THUMB_TYPES.some((t) => t.formats.includes('gosip')));
 });
 
-test('stickman is locked to black and white, once, and not when the user overrides the style', () => {
+test('stickman uses the simple doodle style without a lock; lockStyle appends a lock only once', () => {
   const st = visualStyles({}).find((v) => v.id === 'stickman');
-  const once = lockStyle('A farmer weighs a sack.', st);
-  assert.ok(once.startsWith('A farmer weighs a sack. Strictly black and white'));
-  assert.equal(lockStyle(once, st), once);
-  const custom = visualStyles({ styleOverrides: { stickman: 'colorful stickman' } }).find((v) => v.id === 'stickman');
-  assert.equal(lockStyle('A farmer.', custom), 'A farmer.');
-  const other = visualStyles({}).find((v) => v.id === 'whiteboard');
-  assert.equal(lockStyle('A farmer.', other), 'A farmer.');
+  assert.match(st.prompt, /minimalist white stickman/);
+  assert.doesNotMatch(st.prompt, /hatching|highly detailed/);
+  assert.equal(lockStyle('A farmer.', st), 'A farmer.');
+  const once = lockStyle('A farmer.', { lock: 'Ink only.' });
+  assert.equal(once, 'A farmer. Ink only.');
+  assert.equal(lockStyle(once, { lock: 'Ink only.' }), once);
 });

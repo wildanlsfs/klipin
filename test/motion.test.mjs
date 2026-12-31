@@ -44,22 +44,22 @@ test('stempel hanya untuk kalimat pendek yang mematahkan dugaan', () => {
   assert.equal(findStamps([{ start: 0, end: 5, text: 'Bukan cuma soal pedagang ambil untung.' }], subtitleCues([{ start: 0, end: 5, text: 'Bukan cuma soal pedagang ambil untung.' }]), { from: 0 }).length, 0);
 });
 
-test('bidikan menutup seluruh durasi tanpa celah, minimal 1 detik, dan kamera tidak menampakkan tepi', () => {
-  const shots = buildShots(scenes, cues);
-  assert.equal(shots[0].start, 0);
-  assert.equal(shots.at(-1).end, 10);
-  shots.slice(1).forEach((s, k) => assert.equal(s.start, shots[k].end));
-  assert.ok(shots.every((s) => s.end - s.start >= 1));
-  assert.ok(shots.length >= 4);
-  for (let t = 0; t < 12; t += 0.05) {
-    const cam = shotCamera(shots.find((s) => t >= s.start && t < s.end) || shots.at(-1), t);
-    assert.ok(cam.zoom >= 1 && cam.zoom < 1.4 && Math.abs(cam.panX) <= 1 && Math.abs(cam.panY) <= 1);
+test('satu gambar satu bidikan, dan kamera tidak pernah melompat', () => {
+  const shots = buildShots(scenes);
+  assert.deepEqual(shots.map((s) => [s.start, s.end]), scenes.map((s) => [s.start, s.end]));
+  for (const s of shots) {
+    let prev = shotCamera(s, s.start).zoom;
+    assert.equal(prev, 1);
+    for (let t = s.start; t <= s.end; t += 1 / 30) {
+      const cam = shotCamera(s, t);
+      assert.ok(cam.zoom >= prev && cam.zoom - prev < 0.001 && cam.zoom <= 1.03 && !cam.panX && !cam.panY);
+      prev = cam.zoom;
+    }
   }
-  assert.ok(buildShots(scenes, cues, { long: true }).length < shots.length);
 });
 
 test('efek suara dicampur pelan tanpa mengubah panjang atau clipping', () => {
-  const plan = sfxPlan({ shots: buildShots(scenes, cues), callouts: [{ start: 8 }], stamps: [{ start: 6 }] });
+  const plan = sfxPlan({ shots: buildShots(scenes), callouts: [{ start: 8 }], stamps: [{ start: 6 }] });
   assert.ok(plan.some((x) => x.kind === 'pop') && plan.some((x) => x.kind === 'stamp'));
   const pcm = new Float32Array(48000 * 10).fill(0.9);
   const out = mixSfx(pcm, plan, 48000);

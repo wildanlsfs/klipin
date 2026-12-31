@@ -321,11 +321,8 @@ export const VISUAL_STYLES = [
   {
     id: 'stickman', cat: 'explainer', label: 'Stickman Putih', emoji: '✏️',
     bestFor: 'Ekonomi, psikologi, explainer cepat', preview: 'assets/styles/stickman.jpg',
-    prompt: 'highly detailed black and white pen-and-ink illustration, strictly monochrome black ink on pure white paper, stickman characters with perfectly round plain white heads, simple dot eyes, expressive eyebrows and mouth, thin black line arms and legs, bold clean outer contours with fine inner linework, objects and setting drawn in rich detail with cross-hatching, wood grain, fabric folds and surface texture, shadows made only of hatching lines and solid black areas, crisp high contrast',
-    // Dikunci di akhir setiap prompt yang dikirim ke Flow (lihat lockStyle di llm.js)
-    mono: true,
-    lock: 'Strictly black and white ink line art on a pure white background: no color, no beige or cream tint, no gray wash, no gradients. Detailed fine linework and cross-hatching on every object and on the setting.',
-    guide: 'Satu ide per gambar. Maksimal 1–2 tokoh dengan ekspresi besar yang jelas terbaca (kaget, bingung, lega). Tokohnya tetap sederhana, sedangkan benda dan tempatnya digambar detail: sebutkan 3–5 rincian garis yang konkret dan sesuai isi narasi (mis. anyaman karung, serat kayu meja, baut dan roda gigi mesin, lipatan kain, butiran gabah). Latar berupa tempat nyata yang dikenali (pasar, dapur, sawah, gudang) dengan garis lebih tipis daripada subjek supaya subjek tetap menonjol; jangan latar kosong. Pakai metafora visual yang obvious (dinding = hambatan, kusut = rumit, panah menembus = solusi). Tanpa teks.',
+    prompt: 'minimalist white stickman characters with round heads and simple line bodies, drawn with clean thick black outlines on a plain soft off-white background, flat 2D doodle explainer style, simple props, expressive poses, no shading',
+    guide: 'Satu ide per gambar. Maksimal 1–2 tokoh dengan ekspresi besar yang jelas terbaca (kaget, bingung, lega), properti besar yang disebut narasi, latar kosong atau minimal. Pakai metafora visual yang obvious (dinding = hambatan, kusut = rumit, panah menembus = solusi). Tanpa teks atau simbol rumit.',
   },
   {
     id: 'whiteboard', cat: 'explainer', label: 'Whiteboard Spidol', emoji: '🖍️',
